@@ -1,11 +1,46 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"net/url"
 )
+
+var ErrTitleNotFound = errors.New("page not found")
+var ErrNoTitle = errors.New("no title in user query")
+
+type WikiResponse struct {
+	Batchcomplete bool         `json:"batchcomplete"`
+	Continue      WikiContinue `json:"continue"`
+	Query         WikiQuery    `json:"query"`
+}
+
+type WikiContinue struct {
+	Plcontinue string `json:"plcontinue"`
+	Continue   string `json:"continue"`
+}
+
+type WikiQuery struct {
+	Pages []WikiPage `json:"pages"`
+}
+
+type WikiPage struct {
+	Missing       bool       `json:"missing"`
+	Pageid        int        `json:"pageid"`
+	Ns            int        `json:"ns"`
+	Title         string     `json:"title"`
+	Links         []WikiLink `json:"links"`
+	Invalid       bool       `json:"invalid"`
+	InvalidReason string     `json:"invalidreason"`
+}
+
+type WikiLink struct {
+	Ns    int    `json:"ns"`
+	Title string `json:"title"`
+}
 
 const (
 	apiURL    = "https://ru.wikipedia.org/w/api.php"
@@ -13,10 +48,31 @@ const (
 )
 
 func main() {
-	fmt.Println(fetchLinks("гравитация"))
+	links, err := fetchLinks("гравитация")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Printf("Quantity: %v \n", len(links))
+
+	if len(links) < 11 {
+		for i := 0; i < len(links); i++ {
+			fmt.Println(links[i])
+		}
+		return
+	}
+	for i := 0; i != 10; i++ {
+		fmt.Println(links[i])
+	}
+
 }
 
 func fetchLinks(title string) ([]string, error) {
+
+	if title == "" {
+		return nil, ErrNoTitle
+	}
 
 	params := url.Values{}
 
@@ -25,7 +81,7 @@ func fetchLinks(title string) ([]string, error) {
 	params.Set("formatversion", "2")
 	params.Set("prop", "links")
 	params.Set("plnamespace", "0")
-	params.Set("pllimit", "1")
+	params.Set("pllimit", "max")
 	params.Set("titles", title)
 
 	fullURL := apiURL + "?" + params.Encode()
@@ -38,20 +94,46 @@ func fetchLinks(title string) ([]string, error) {
 
 	log.Printf("request URL: %v", req.URL)
 
-	resp, err := http.DefaultClient.Do(req) // отправляем
+	resp, err := http.DefaultClient.Do(req)
 
 	if err != nil {
-		return nil, err // сеть упала, DNS не нашёлся и т.п.
+		return nil, err
 	}
 
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		err = fmt.Errorf("Statuscode: %v", resp.StatusCode)
-		return nil, err
+		return nil, fmt.Errorf("Title %q; Statuscode: %v", title, resp.StatusCode)
 	}
 
 	log.Printf("response code: %v", resp.StatusCode)
 
-	return nil, nil
+	var body WikiResponse
+
+	err = json.NewDecoder(resp.Body).Decode(&body)
+
+	if err != nil {
+		return nil, fmt.Errorf("Title %q; error: %w", title, err)
+	}
+
+	if len(body.Query.Pages) != 1 {
+		return nil, fmt.Errorf("Title %q; Not correct pages quantity return %v", title, len(body.Query.Pages))
+	}
+
+	page := body.Query.Pages[0]
+
+	if page.Invalid {
+		return nil, fmt.Errorf("Title %q; Page is invalid: %q", title, page.InvalidReason)
+	}
+
+	if page.Missing {
+		return nil, fmt.Errorf("Title %q error: %w", title, ErrTitleNotFound)
+	}
+
+	titles := make([]string, len(page.Links))
+	for i := 0; i < len(page.Links); i++ {
+		titles[i] = page.Links[i].Title
+	}
+
+	return titles, nil
 }
