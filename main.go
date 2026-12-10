@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 var ErrTitleNotFound = errors.New("page not found")
@@ -48,7 +49,7 @@ const (
 )
 
 func main() {
-	links, err := fetchLinks("гравитация")
+	links, err := fetchLinks("Россия")
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -69,9 +70,41 @@ func main() {
 }
 
 func fetchLinks(title string) ([]string, error) {
+	var titles []string
+	var continueTitle string
+	maxPages := 50
+
+	for {
+		if maxPages <= 0 {
+			return nil, fmt.Errorf("too many continuation pages")
+		}
+
+		newTitlesBatch, newContinueTitle, err := fetchLinksPage(title, continueTitle)
+
+		if err != nil {
+			return nil, fmt.Errorf("fetchLinksPage error: %w", err)
+		}
+
+		continueTitle = newContinueTitle
+
+		titles = append(titles, newTitlesBatch...)
+
+		if newContinueTitle == "" {
+			break
+		}
+
+		time.Sleep(300 * time.Millisecond)
+		maxPages--
+	}
+
+	return titles, nil
+
+}
+
+func fetchLinksPage(title string, continueTitle string) ([]string, string, error) {
 
 	if title == "" {
-		return nil, ErrNoTitle
+		return nil, "", ErrNoTitle
 	}
 
 	params := url.Values{}
@@ -84,11 +117,15 @@ func fetchLinks(title string) ([]string, error) {
 	params.Set("pllimit", "max")
 	params.Set("titles", title)
 
+	if continueTitle != "" {
+		params.Set("plcontinue", continueTitle)
+	}
+
 	fullURL := apiURL + "?" + params.Encode()
 
 	req, err := http.NewRequest(http.MethodGet, fullURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	req.Header.Set("User-Agent", userAgent)
 
@@ -97,13 +134,13 @@ func fetchLinks(title string) ([]string, error) {
 	resp, err := http.DefaultClient.Do(req)
 
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Title %q; Statuscode: %v", title, resp.StatusCode)
+		return nil, "", fmt.Errorf("Title %q; Statuscode: %v", title, resp.StatusCode)
 	}
 
 	log.Printf("response code: %v", resp.StatusCode)
@@ -113,21 +150,21 @@ func fetchLinks(title string) ([]string, error) {
 	err = json.NewDecoder(resp.Body).Decode(&body)
 
 	if err != nil {
-		return nil, fmt.Errorf("Title %q; error: %w", title, err)
+		return nil, "", fmt.Errorf("Title %q; error: %w", title, err)
 	}
 
 	if len(body.Query.Pages) != 1 {
-		return nil, fmt.Errorf("Title %q; Not correct pages quantity return %v", title, len(body.Query.Pages))
+		return nil, "", fmt.Errorf("Title %q; Not correct pages quantity return %v", title, len(body.Query.Pages))
 	}
 
 	page := body.Query.Pages[0]
 
 	if page.Invalid {
-		return nil, fmt.Errorf("Title %q; Page is invalid: %q", title, page.InvalidReason)
+		return nil, "", fmt.Errorf("Title %q; Page is invalid: %q", title, page.InvalidReason)
 	}
 
 	if page.Missing {
-		return nil, fmt.Errorf("Title %q error: %w", title, ErrTitleNotFound)
+		return nil, "", fmt.Errorf("Title %q error: %w", title, ErrTitleNotFound)
 	}
 
 	titles := make([]string, len(page.Links))
@@ -135,5 +172,6 @@ func fetchLinks(title string) ([]string, error) {
 		titles[i] = page.Links[i].Title
 	}
 
-	return titles, nil
+	return titles, body.Continue.Plcontinue, nil
+
 }
