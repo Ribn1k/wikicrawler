@@ -17,6 +17,12 @@ type WikiResponse struct {
 	Batchcomplete bool         `json:"batchcomplete"`
 	Continue      WikiContinue `json:"continue"`
 	Query         WikiQuery    `json:"query"`
+	Error         WikiError    `json:"error"`
+}
+
+type WikiError struct {
+	Code string `json:"code"`
+	Info string `json:"info"`
 }
 
 type WikiContinue struct {
@@ -151,6 +157,10 @@ func fetchLinksPage(title string, continueTitle string) ([]string, string, error
 
 	if err != nil {
 		return nil, "", fmt.Errorf("Title %q; error: %w", title, err)
+	}
+
+	if body.Error != (WikiError{}) {
+		return nil, "", fmt.Errorf("Title %q; code: %v, error: %v,", title, body.Error.Code, body.Error.Info)
 	}
 
 	if len(body.Query.Pages) != 1 {
