@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"time"
@@ -49,30 +48,65 @@ type WikiLink struct {
 	Title string `json:"title"`
 }
 
+type queueItem struct {
+	Title string
+	depth int
+}
+
 const (
 	apiURL    = "https://ru.wikipedia.org/w/api.php"
 	userAgent = "wikicrawler-bot/0.1 (https://github.com/Ribn1k/wikicrawler)"
 )
 
 func main() {
-	links, err := fetchLinks("Россия")
+	err := crawl("Гравитация", 1, 10)
 	if err != nil {
-		fmt.Println(err)
-		return
+		fmt.Printf("Error, %v \n", err)
+	}
+}
+
+func crawl(start string, maxDepth, maxPages int) error {
+	queue := []queueItem{
+		{Title: start, depth: 0},
 	}
 
-	fmt.Printf("Quantity: %v \n", len(links))
+	visited := map[string]bool{
+		start: true,
+	}
 
-	if len(links) < 11 {
-		for i := 0; i < len(links); i++ {
-			fmt.Println(links[i])
+	cntr := 0
+
+	for len(queue) != 0 && cntr < maxPages {
+
+		firstQueueItem := queue[0]
+
+		queue = queue[1:]
+
+		links, err := fetchLinks(firstQueueItem.Title)
+		time.Sleep(300 * time.Millisecond)
+
+		if errors.Is(err, ErrTitleNotFound) {
+			fmt.Printf("No page %v \n", firstQueueItem.Title)
+			continue
 		}
-		return
-	}
-	for i := 0; i != 10; i++ {
-		fmt.Println(links[i])
+		if err != nil {
+			return fmt.Errorf("Error in fetch links: %w", err)
+		}
+
+		if firstQueueItem.depth < maxDepth {
+			for _, pagename := range links {
+				if !visited[pagename] {
+					visited[pagename] = true
+					queue = append(queue, queueItem{Title: pagename, depth: firstQueueItem.depth + 1})
+				}
+			}
+		}
+		cntr++
+		//print
+		fmt.Printf("Quantity: %v, Depth: %v, Title: %v \n", len(links), firstQueueItem.depth, firstQueueItem.Title)
 	}
 
+	return nil
 }
 
 func fetchLinks(title string) ([]string, error) {
@@ -135,8 +169,6 @@ func fetchLinksPage(title string, continueTitle string) ([]string, string, error
 	}
 	req.Header.Set("User-Agent", userAgent)
 
-	log.Printf("request URL: %v", req.URL)
-
 	resp, err := http.DefaultClient.Do(req)
 
 	if err != nil {
@@ -148,8 +180,6 @@ func fetchLinksPage(title string, continueTitle string) ([]string, string, error
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("Title %q; Statuscode: %v", title, resp.StatusCode)
 	}
-
-	log.Printf("response code: %v", resp.StatusCode)
 
 	var body WikiResponse
 
