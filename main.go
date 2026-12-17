@@ -118,6 +118,15 @@ func crawl(start string, maxDepth, maxPages int) error {
 			return fmt.Errorf("Error in fetch links: %w", err)
 		}
 
+		if redirTitle != firstQueueItem.Title {
+			if visited[redirTitle] {
+				continue
+			}
+
+			visited[redirTitle] = true
+
+		}
+
 		if firstQueueItem.depth < maxDepth {
 			for _, pagename := range links {
 				if !visited[pagename] {
