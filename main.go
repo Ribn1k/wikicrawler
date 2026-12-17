@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -53,19 +54,43 @@ type queueItem struct {
 	depth int
 }
 
+type pageResult struct {
+	titles     []string
+	plcontinue string
+	pageTitle  string
+}
+
 const (
 	apiURL    = "https://ru.wikipedia.org/w/api.php"
 	userAgent = "wikicrawler-bot/0.1 (https://github.com/Ribn1k/wikicrawler)"
 )
 
 func main() {
-	err := crawl("Гравитация", 1, 10)
+
+	title := flag.String("title", "Гравитация", "wikipedia title")
+	depth := flag.Int("depth", 1, "max depth")
+	maxPage := flag.Int("max", 10, "max amount of pages")
+
+	flag.Parse()
+
+	if *maxPage <= 0 {
+		fmt.Printf("No correct max page value: %v \n", *maxPage)
+		return
+	}
+
+	if *depth < 0 {
+		fmt.Printf("No correct depth value: %v \n", *depth)
+		return
+	}
+
+	err := crawl(*title, *depth, *maxPage)
 	if err != nil {
 		fmt.Printf("Error, %v \n", err)
 	}
 }
 
 func crawl(start string, maxDepth, maxPages int) error {
+
 	queue := []queueItem{
 		{Title: start, depth: 0},
 	}
@@ -82,7 +107,7 @@ func crawl(start string, maxDepth, maxPages int) error {
 
 		queue = queue[1:]
 
-		links, err := fetchLinks(firstQueueItem.Title)
+		redirTitle, links, err := fetchLinks(firstQueueItem.Title)
 		time.Sleep(300 * time.Millisecond)
 
 		if errors.Is(err, ErrTitleNotFound) {
@@ -103,33 +128,36 @@ func crawl(start string, maxDepth, maxPages int) error {
 		}
 		cntr++
 		//print
-		fmt.Printf("Quantity: %v, Depth: %v, Title: %v \n", len(links), firstQueueItem.depth, firstQueueItem.Title)
+		fmt.Printf("Quantity: %v, Depth: %v, Title: %v \n", len(links), firstQueueItem.depth, redirTitle)
 	}
 
 	return nil
 }
 
-func fetchLinks(title string) ([]string, error) {
+func fetchLinks(title string) (string, []string, error) {
 	var titles []string
+	var redirTitle string
 	var continueTitle string
 	maxPages := 50
 
 	for {
 		if maxPages <= 0 {
-			return nil, fmt.Errorf("too many continuation pages")
+			return "", nil, fmt.Errorf("too many continuation pages")
 		}
 
-		newTitlesBatch, newContinueTitle, err := fetchLinksPage(title, continueTitle)
+		pageRes, err := fetchLinksPage(title, continueTitle)
 
 		if err != nil {
-			return nil, fmt.Errorf("fetchLinksPage error: %w", err)
+			return "", nil, fmt.Errorf("fetchLinksPage error: %w", err)
 		}
 
-		continueTitle = newContinueTitle
+		redirTitle = pageRes.pageTitle
 
-		titles = append(titles, newTitlesBatch...)
+		continueTitle = pageRes.plcontinue
 
-		if newContinueTitle == "" {
+		titles = append(titles, pageRes.titles...)
+
+		if pageRes.plcontinue == "" {
 			break
 		}
 
@@ -137,14 +165,14 @@ func fetchLinks(title string) ([]string, error) {
 		maxPages--
 	}
 
-	return titles, nil
+	return redirTitle, titles, nil
 
 }
 
-func fetchLinksPage(title string, continueTitle string) ([]string, string, error) {
+func fetchLinksPage(title string, continueTitle string) (pageResult, error) {
 
 	if title == "" {
-		return nil, "", ErrNoTitle
+		return pageResult{}, ErrNoTitle
 	}
 
 	params := url.Values{}
@@ -156,6 +184,7 @@ func fetchLinksPage(title string, continueTitle string) ([]string, string, error
 	params.Set("plnamespace", "0")
 	params.Set("pllimit", "max")
 	params.Set("titles", title)
+	params.Set("redirects", "1")
 
 	if continueTitle != "" {
 		params.Set("plcontinue", continueTitle)
@@ -165,20 +194,20 @@ func fetchLinksPage(title string, continueTitle string) ([]string, string, error
 
 	req, err := http.NewRequest(http.MethodGet, fullURL, nil)
 	if err != nil {
-		return nil, "", err
+		return pageResult{}, err
 	}
 	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := http.DefaultClient.Do(req)
 
 	if err != nil {
-		return nil, "", err
+		return pageResult{}, err
 	}
 
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("Title %q; Statuscode: %v", title, resp.StatusCode)
+		return pageResult{}, fmt.Errorf("Title %q; Statuscode: %v", title, resp.StatusCode)
 	}
 
 	var body WikiResponse
@@ -186,25 +215,25 @@ func fetchLinksPage(title string, continueTitle string) ([]string, string, error
 	err = json.NewDecoder(resp.Body).Decode(&body)
 
 	if err != nil {
-		return nil, "", fmt.Errorf("Title %q; error: %w", title, err)
+		return pageResult{}, fmt.Errorf("Title %q; error: %w", title, err)
 	}
 
 	if body.Error != (WikiError{}) {
-		return nil, "", fmt.Errorf("Title %q; code: %v, error: %v,", title, body.Error.Code, body.Error.Info)
+		return pageResult{}, fmt.Errorf("Title %q; code: %v, error: %v,", title, body.Error.Code, body.Error.Info)
 	}
 
 	if len(body.Query.Pages) != 1 {
-		return nil, "", fmt.Errorf("Title %q; Not correct pages quantity return %v", title, len(body.Query.Pages))
+		return pageResult{}, fmt.Errorf("Title %q; Not correct pages quantity return %v", title, len(body.Query.Pages))
 	}
 
 	page := body.Query.Pages[0]
 
 	if page.Invalid {
-		return nil, "", fmt.Errorf("Title %q; Page is invalid: %q", title, page.InvalidReason)
+		return pageResult{}, fmt.Errorf("Title %q; Page is invalid: %q", title, page.InvalidReason)
 	}
 
 	if page.Missing {
-		return nil, "", fmt.Errorf("Title %q error: %w", title, ErrTitleNotFound)
+		return pageResult{}, fmt.Errorf("Title %q error: %w", title, ErrTitleNotFound)
 	}
 
 	titles := make([]string, len(page.Links))
@@ -212,6 +241,10 @@ func fetchLinksPage(title string, continueTitle string) ([]string, string, error
 		titles[i] = page.Links[i].Title
 	}
 
-	return titles, body.Continue.Plcontinue, nil
+	return pageResult{
+		pageTitle:  page.Title,
+		titles:     titles,
+		plcontinue: body.Continue.Plcontinue,
+	}, nil
 
 }
