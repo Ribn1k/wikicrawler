@@ -78,7 +78,7 @@ func main() {
 		return
 	}
 
-	if *depth <= 0 {
+	if *depth < 0 {
 		fmt.Printf("No correct depth value: %v \n", *depth)
 		return
 	}
@@ -90,6 +90,7 @@ func main() {
 }
 
 func crawl(start string, maxDepth, maxPages int) error {
+
 	queue := []queueItem{
 		{Title: start, depth: 0},
 	}
@@ -106,7 +107,7 @@ func crawl(start string, maxDepth, maxPages int) error {
 
 		queue = queue[1:]
 
-		links, err := fetchLinks(firstQueueItem.Title)
+		redirTitle, links, err := fetchLinks(firstQueueItem.Title)
 		time.Sleep(300 * time.Millisecond)
 
 		if errors.Is(err, ErrTitleNotFound) {
@@ -127,29 +128,30 @@ func crawl(start string, maxDepth, maxPages int) error {
 		}
 		cntr++
 		//print
-		fmt.Printf("Quantity: %v, Depth: %v, Title: %v \n", len(links), firstQueueItem.depth, firstQueueItem.Title)
+		fmt.Printf("Quantity: %v, Depth: %v, Title: %v \n", len(links), firstQueueItem.depth, redirTitle)
 	}
 
 	return nil
 }
 
-func fetchLinks(title string) ([]string, error) {
+func fetchLinks(title string) (string, []string, error) {
 	var titles []string
-	var realTitle string
+	var redirTitle string
 	var continueTitle string
 	maxPages := 50
 
 	for {
 		if maxPages <= 0 {
-			return nil, fmt.Errorf("too many continuation pages")
+			return "", nil, fmt.Errorf("too many continuation pages")
 		}
 
 		pageRes, err := fetchLinksPage(title, continueTitle)
-		realTitle = pageRes.pageTitle
 
 		if err != nil {
-			return nil, fmt.Errorf("title: %v, fetchLinksPage error: %w", realTitle, err)
+			return "", nil, fmt.Errorf("fetchLinksPage error: %w", err)
 		}
+
+		redirTitle = pageRes.pageTitle
 
 		continueTitle = pageRes.plcontinue
 
@@ -163,7 +165,7 @@ func fetchLinks(title string) ([]string, error) {
 		maxPages--
 	}
 
-	return titles, nil
+	return redirTitle, titles, nil
 
 }
 
@@ -240,8 +242,9 @@ func fetchLinksPage(title string, continueTitle string) (pageResult, error) {
 	}
 
 	return pageResult{
-		pageTitle:  body.Query.Pages[0].Title,
+		pageTitle:  page.Title,
 		titles:     titles,
-		plcontinue: body.Continue.Plcontinue}, nil
+		plcontinue: body.Continue.Plcontinue,
+	}, nil
 
 }
