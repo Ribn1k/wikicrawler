@@ -101,14 +101,16 @@ func crawl(start string, maxDepth, maxPages int) error {
 
 	cntr := 0
 
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+
 	for len(queue) != 0 && cntr < maxPages {
 
 		firstQueueItem := queue[0]
 
 		queue = queue[1:]
 
-		redirTitle, links, err := fetchLinks(firstQueueItem.Title)
-		time.Sleep(300 * time.Millisecond)
+		redirTitle, links, err := fetchLinks(firstQueueItem.Title, ticker.C)
 
 		if errors.Is(err, ErrTitleNotFound) {
 			fmt.Printf("No page %v \n", firstQueueItem.Title)
@@ -143,7 +145,7 @@ func crawl(start string, maxDepth, maxPages int) error {
 	return nil
 }
 
-func fetchLinks(title string) (string, []string, error) {
+func fetchLinks(title string, ch <-chan time.Time) (string, []string, error) {
 	var titles []string
 	var redirTitle string
 	var continueTitle string
@@ -154,7 +156,7 @@ func fetchLinks(title string) (string, []string, error) {
 			return "", nil, fmt.Errorf("too many continuation pages")
 		}
 
-		pageRes, err := fetchLinksPage(title, continueTitle)
+		pageRes, err := fetchLinksPage(title, continueTitle, ch)
 
 		if err != nil {
 			return "", nil, fmt.Errorf("fetchLinksPage error: %w", err)
@@ -169,8 +171,6 @@ func fetchLinks(title string) (string, []string, error) {
 		if pageRes.plcontinue == "" {
 			break
 		}
-
-		time.Sleep(300 * time.Millisecond)
 		maxPages--
 	}
 
@@ -178,7 +178,7 @@ func fetchLinks(title string) (string, []string, error) {
 
 }
 
-func fetchLinksPage(title string, continueTitle string) (pageResult, error) {
+func fetchLinksPage(title string, continueTitle string, ch <-chan time.Time) (pageResult, error) {
 
 	if title == "" {
 		return pageResult{}, ErrNoTitle
@@ -207,6 +207,7 @@ func fetchLinksPage(title string, continueTitle string) (pageResult, error) {
 	}
 	req.Header.Set("User-Agent", userAgent)
 
+	<-ch
 	resp, err := http.DefaultClient.Do(req)
 
 	if err != nil {
