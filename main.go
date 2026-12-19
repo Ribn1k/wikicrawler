@@ -12,6 +12,9 @@ import (
 
 var ErrTitleNotFound = errors.New("page not found")
 var ErrNoTitle = errors.New("no title in user query")
+var Timeout = 15 * time.Second
+
+var MyClient = &http.Client{Timeout: Timeout}
 
 type WikiResponse struct {
 	Batchcomplete bool         `json:"batchcomplete"`
@@ -208,7 +211,7 @@ func fetchLinksPage(title string, continueTitle string, ch <-chan time.Time) (pa
 	req.Header.Set("User-Agent", userAgent)
 
 	<-ch
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := MyClient.Do(req)
 
 	if err != nil {
 		return pageResult{}, err
