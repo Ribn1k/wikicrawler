@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,9 +13,10 @@ import (
 
 var ErrTitleNotFound = errors.New("page not found")
 var ErrNoTitle = errors.New("no title in user query")
-var Timeout = 15 * time.Second
+var ClientTimeout = 15 * time.Second
+var CtxTimeout = 5 * time.Minute
 
-var MyClient = &http.Client{Timeout: Timeout}
+var MyClient = &http.Client{Timeout: ClientTimeout}
 
 type WikiResponse struct {
 	Batchcomplete bool         `json:"batchcomplete"`
@@ -69,7 +71,6 @@ const (
 )
 
 func main() {
-
 	title := flag.String("title", "Гравитация", "wikipedia title")
 	depth := flag.Int("depth", 1, "max depth")
 	maxPage := flag.Int("max", 10, "max amount of pages")
@@ -86,13 +87,15 @@ func main() {
 		return
 	}
 
-	err := crawl(*title, *depth, *maxPage)
+	ctx, cancel := context.WithTimeout(context.Background(), CtxTimeout)
+	defer cancel()
+	err := crawl(ctx, *title, *depth, *maxPage)
 	if err != nil {
 		fmt.Printf("Error, %v \n", err)
 	}
 }
 
-func crawl(start string, maxDepth, maxPages int) error {
+func crawl(ctx context.Context, start string, maxDepth, maxPages int) error {
 
 	queue := []queueItem{
 		{Title: start, depth: 0},
@@ -113,7 +116,7 @@ func crawl(start string, maxDepth, maxPages int) error {
 
 		queue = queue[1:]
 
-		redirTitle, links, err := fetchLinks(firstQueueItem.Title, ticker.C)
+		redirTitle, links, err := fetchLinks(ctx, firstQueueItem.Title, ticker.C)
 
 		if errors.Is(err, ErrTitleNotFound) {
 			fmt.Printf("No page %v \n", firstQueueItem.Title)
@@ -148,7 +151,7 @@ func crawl(start string, maxDepth, maxPages int) error {
 	return nil
 }
 
-func fetchLinks(title string, ch <-chan time.Time) (string, []string, error) {
+func fetchLinks(ctx context.Context, title string, ch <-chan time.Time) (string, []string, error) {
 	var titles []string
 	var redirTitle string
 	var continueTitle string
@@ -159,7 +162,7 @@ func fetchLinks(title string, ch <-chan time.Time) (string, []string, error) {
 			return "", nil, fmt.Errorf("too many continuation pages")
 		}
 
-		pageRes, err := fetchLinksPage(title, continueTitle, ch)
+		pageRes, err := fetchLinksPage(ctx, title, continueTitle, ch)
 
 		if err != nil {
 			return "", nil, fmt.Errorf("fetchLinksPage error: %w", err)
@@ -181,7 +184,7 @@ func fetchLinks(title string, ch <-chan time.Time) (string, []string, error) {
 
 }
 
-func fetchLinksPage(title string, continueTitle string, ch <-chan time.Time) (pageResult, error) {
+func fetchLinksPage(ctx context.Context, title string, continueTitle string, ch <-chan time.Time) (pageResult, error) {
 
 	if title == "" {
 		return pageResult{}, ErrNoTitle
@@ -204,13 +207,18 @@ func fetchLinksPage(title string, continueTitle string, ch <-chan time.Time) (pa
 
 	fullURL := apiURL + "?" + params.Encode()
 
-	req, err := http.NewRequest(http.MethodGet, fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
 	if err != nil {
 		return pageResult{}, err
 	}
 	req.Header.Set("User-Agent", userAgent)
 
-	<-ch
+	select {
+	case <-ch:
+	case <-ctx.Done():
+		return pageResult{}, ctx.Err()
+	}
+
 	resp, err := MyClient.Do(req)
 
 	if err != nil {
