@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -82,9 +83,10 @@ type crawConfig struct {
 const (
 	apiURL         = "https://ru.wikipedia.org/w/api.php"
 	userAgent      = "wikicrawler-bot/0.1 (https://github.com/Ribn1k/wikicrawler)"
-	defaultStart   = "Гравитация"
 	defaultDepth   = 1
 	defaultMaxPage = 10
+	maxPagesLimit  = 400
+	maxDepth       = 20
 )
 
 func main() {
@@ -99,14 +101,55 @@ func main() {
 
 func crawlHandler(w http.ResponseWriter, r *http.Request) {
 
-	ctx, cancel := context.WithTimeout(r.Context(), CtxTimeout)
-	defer cancel()
-	//load config later json maybe //and check errs
+	q := r.URL.Query()
+	strdepth := q.Get("depth")
+	strmax := q.Get("max")
+
+	title := q.Get("title")
+
+	if title == "" {
+		http.Error(w, "no title name", http.StatusBadRequest)
+		return
+	}
+
 	cfg := crawConfig{
-		start:    defaultStart,
+		start:    title,
 		maxDepth: defaultDepth,
 		maxPages: defaultMaxPage,
 	}
+
+	if strdepth != "" {
+		depth, err := strconv.Atoi(strdepth)
+		if err != nil {
+			msg := fmt.Sprintf("depth must be an integer, got: %v", strdepth)
+			http.Error(w, msg, http.StatusBadRequest)
+			return
+		}
+		if depth < 0 || depth > maxDepth {
+			msg := fmt.Sprintf("depth must be between 0 and %d, got %d", maxDepth, depth)
+			http.Error(w, msg, http.StatusBadRequest)
+			return
+		}
+		cfg.maxDepth = depth
+	}
+
+	if strmax != "" {
+		maxpages, err := strconv.Atoi(strmax)
+		if err != nil {
+			msg := fmt.Sprintf("max must be an integer, got: %v", strmax)
+			http.Error(w, msg, http.StatusBadRequest)
+			return
+		}
+		if maxpages < 1 || maxpages > maxPagesLimit {
+			msg := fmt.Sprintf("max must be between 1 and %d, got %d", maxPagesLimit, maxpages)
+			http.Error(w, msg, http.StatusBadRequest)
+			return
+		}
+		cfg.maxPages = maxpages
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), CtxTimeout)
+	defer cancel()
 
 	rc := http.NewResponseController(w)
 
