@@ -55,8 +55,9 @@ type WikiLink struct {
 }
 
 type queueItem struct {
-	Title string
-	depth int
+	Title  string
+	depth  int
+	parent string
 }
 
 type pageResult struct {
@@ -65,10 +66,21 @@ type pageResult struct {
 	pageTitle  string
 }
 
+type crawledPage struct {
+	length int
+	depth  int
+	title  string
+	parent string
+}
+
 const (
 	apiURL    = "https://ru.wikipedia.org/w/api.php"
 	userAgent = "wikicrawler-bot/0.1 (https://github.com/Ribn1k/wikicrawler)"
 )
+
+func (r crawledPage) render() {
+	fmt.Printf("Quantity: %v, Depth: %v, Title: %v, Parent: %v \n", r.length, r.depth, r.title, r.parent)
+}
 
 func main() {
 	title := flag.String("title", "Гравитация", "wikipedia title")
@@ -89,13 +101,14 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), CtxTimeout)
 	defer cancel()
-	err := crawl(ctx, *title, *depth, *maxPage)
+	err := crawl(ctx, *title, *depth, *maxPage, func(cp crawledPage) { cp.render() })
+
 	if err != nil {
 		fmt.Printf("Error, %v \n", err)
 	}
 }
 
-func crawl(ctx context.Context, start string, maxDepth, maxPages int) error {
+func crawl(ctx context.Context, start string, maxDepth, maxPages int, crawled func(crawledPage)) error {
 
 	queue := []queueItem{
 		{Title: start, depth: 0},
@@ -139,13 +152,14 @@ func crawl(ctx context.Context, start string, maxDepth, maxPages int) error {
 			for _, pagename := range links {
 				if !visited[pagename] {
 					visited[pagename] = true
-					queue = append(queue, queueItem{Title: pagename, depth: firstQueueItem.depth + 1})
+					queue = append(queue, queueItem{Title: pagename, depth: firstQueueItem.depth + 1, parent: redirTitle})
 				}
 			}
 		}
 		cntr++
-		//print
-		fmt.Printf("Quantity: %v, Depth: %v, Title: %v \n", len(links), firstQueueItem.depth, redirTitle)
+
+		fr := crawledPage{title: redirTitle, depth: firstQueueItem.depth, length: len(links), parent: firstQueueItem.parent}
+		crawled(fr)
 	}
 
 	return nil
