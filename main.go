@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"time"
@@ -67,10 +67,10 @@ type pageResult struct {
 }
 
 type crawledPage struct {
-	length int
-	depth  int
-	title  string
-	parent string
+	Length int    `json:"length"`
+	Depth  int    `json:"depth"`
+	Title  string `json:"title"`
+	Parent string `json:"parent"`
 }
 
 type crawConfig struct {
@@ -80,35 +80,51 @@ type crawConfig struct {
 }
 
 const (
-	apiURL    = "https://ru.wikipedia.org/w/api.php"
-	userAgent = "wikicrawler-bot/0.1 (https://github.com/Ribn1k/wikicrawler)"
+	apiURL         = "https://ru.wikipedia.org/w/api.php"
+	userAgent      = "wikicrawler-bot/0.1 (https://github.com/Ribn1k/wikicrawler)"
+	defaultStart   = "Гравитация"
+	defaultDepth   = 1
+	defaultMaxPage = 10
 )
 
-func (r crawledPage) render() {
-	fmt.Printf("Quantity: %v, Depth: %v, Title: %v, Parent: %v \n", r.length, r.depth, r.title, r.parent)
+func main() {
+
+	http.HandleFunc("GET /crawl", crawlHandler)
+	err := http.ListenAndServe("localhost:40123", nil)
+	if err != nil {
+		log.Println(err)
+	}
+
 }
 
-func main() {
-	title := flag.String("title", "Гравитация", "wikipedia title")
-	depth := flag.Int("depth", 1, "max depth")
-	maxPage := flag.Int("max", 10, "max amount of pages")
+func crawlHandler(w http.ResponseWriter, r *http.Request) {
 
-	flag.Parse()
-
-	if *maxPage <= 0 {
-		fmt.Printf("No correct max page value: %v \n", *maxPage)
-		return
-	}
-
-	if *depth < 0 {
-		fmt.Printf("No correct depth value: %v \n", *depth)
-		return
-	}
-	cfg := crawConfig{start: *title, maxDepth: *depth, maxPages: *maxPage}
-
-	ctx, cancel := context.WithTimeout(context.Background(), CtxTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), CtxTimeout)
 	defer cancel()
-	err := crawl(ctx, cfg, func(cp crawledPage) { cp.render() })
+	//load config later json maybe //and check errs
+	cfg := crawConfig{
+		start:    defaultStart,
+		maxDepth: defaultDepth,
+		maxPages: defaultMaxPage,
+	}
+
+	rc := http.NewResponseController(w)
+
+	err := crawl(ctx, cfg, func(cp crawledPage) {
+
+		enc := json.NewEncoder(w)
+		err := enc.Encode(cp)
+		if err != nil {
+			log.Println(err)
+			return
+		}
+
+		err = rc.Flush()
+		if err != nil {
+			log.Println(err)
+			return
+		}
+	})
 
 	if err != nil {
 		fmt.Printf("Error, %v \n", err)
@@ -165,8 +181,8 @@ func crawl(ctx context.Context, cfg crawConfig, crawled func(crawledPage)) error
 		}
 		cntr++
 
-		fr := crawledPage{title: redirTitle, depth: firstQueueItem.depth, length: len(links), parent: firstQueueItem.parent}
-		crawled(fr)
+		cp := crawledPage{Title: redirTitle, Depth: firstQueueItem.depth, Length: len(links), Parent: firstQueueItem.parent}
+		crawled(cp)
 	}
 
 	return nil
