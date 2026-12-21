@@ -73,6 +73,12 @@ type crawledPage struct {
 	parent string
 }
 
+type crawConfig struct {
+	start    string
+	maxDepth int
+	maxPages int
+}
+
 const (
 	apiURL    = "https://ru.wikipedia.org/w/api.php"
 	userAgent = "wikicrawler-bot/0.1 (https://github.com/Ribn1k/wikicrawler)"
@@ -98,24 +104,25 @@ func main() {
 		fmt.Printf("No correct depth value: %v \n", *depth)
 		return
 	}
+	cfg := crawConfig{start: *title, maxDepth: *depth, maxPages: *maxPage}
 
 	ctx, cancel := context.WithTimeout(context.Background(), CtxTimeout)
 	defer cancel()
-	err := crawl(ctx, *title, *depth, *maxPage, func(cp crawledPage) { cp.render() })
+	err := crawl(ctx, cfg, func(cp crawledPage) { cp.render() })
 
 	if err != nil {
 		fmt.Printf("Error, %v \n", err)
 	}
 }
 
-func crawl(ctx context.Context, start string, maxDepth, maxPages int, crawled func(crawledPage)) error {
+func crawl(ctx context.Context, cfg crawConfig, crawled func(crawledPage)) error {
 
 	queue := []queueItem{
-		{Title: start, depth: 0},
+		{Title: cfg.start, depth: 0},
 	}
 
 	visited := map[string]bool{
-		start: true,
+		cfg.start: true,
 	}
 
 	cntr := 0
@@ -123,7 +130,7 @@ func crawl(ctx context.Context, start string, maxDepth, maxPages int, crawled fu
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 
-	for len(queue) != 0 && cntr < maxPages {
+	for len(queue) != 0 && cntr < cfg.maxPages {
 
 		firstQueueItem := queue[0]
 
@@ -148,7 +155,7 @@ func crawl(ctx context.Context, start string, maxDepth, maxPages int, crawled fu
 
 		}
 
-		if firstQueueItem.depth < maxDepth {
+		if firstQueueItem.depth < cfg.maxDepth {
 			for _, pagename := range links {
 				if !visited[pagename] {
 					visited[pagename] = true
