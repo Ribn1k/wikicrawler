@@ -55,8 +55,9 @@ type WikiLink struct {
 }
 
 type queueItem struct {
-	Title string
-	depth int
+	Title  string
+	depth  int
+	parent string
 }
 
 type pageResult struct {
@@ -65,10 +66,27 @@ type pageResult struct {
 	pageTitle  string
 }
 
+type crawledPage struct {
+	length int
+	depth  int
+	title  string
+	parent string
+}
+
+type crawConfig struct {
+	start    string
+	maxDepth int
+	maxPages int
+}
+
 const (
 	apiURL    = "https://ru.wikipedia.org/w/api.php"
 	userAgent = "wikicrawler-bot/0.1 (https://github.com/Ribn1k/wikicrawler)"
 )
+
+func (r crawledPage) render() {
+	fmt.Printf("Quantity: %v, Depth: %v, Title: %v, Parent: %v \n", r.length, r.depth, r.title, r.parent)
+}
 
 func main() {
 	title := flag.String("title", "Гравитация", "wikipedia title")
@@ -86,23 +104,25 @@ func main() {
 		fmt.Printf("No correct depth value: %v \n", *depth)
 		return
 	}
+	cfg := crawConfig{start: *title, maxDepth: *depth, maxPages: *maxPage}
 
 	ctx, cancel := context.WithTimeout(context.Background(), CtxTimeout)
 	defer cancel()
-	err := crawl(ctx, *title, *depth, *maxPage)
+	err := crawl(ctx, cfg, func(cp crawledPage) { cp.render() })
+
 	if err != nil {
 		fmt.Printf("Error, %v \n", err)
 	}
 }
 
-func crawl(ctx context.Context, start string, maxDepth, maxPages int) error {
+func crawl(ctx context.Context, cfg crawConfig, crawled func(crawledPage)) error {
 
 	queue := []queueItem{
-		{Title: start, depth: 0},
+		{Title: cfg.start, depth: 0},
 	}
 
 	visited := map[string]bool{
-		start: true,
+		cfg.start: true,
 	}
 
 	cntr := 0
@@ -110,7 +130,7 @@ func crawl(ctx context.Context, start string, maxDepth, maxPages int) error {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 
-	for len(queue) != 0 && cntr < maxPages {
+	for len(queue) != 0 && cntr < cfg.maxPages {
 
 		firstQueueItem := queue[0]
 
@@ -135,17 +155,18 @@ func crawl(ctx context.Context, start string, maxDepth, maxPages int) error {
 
 		}
 
-		if firstQueueItem.depth < maxDepth {
+		if firstQueueItem.depth < cfg.maxDepth {
 			for _, pagename := range links {
 				if !visited[pagename] {
 					visited[pagename] = true
-					queue = append(queue, queueItem{Title: pagename, depth: firstQueueItem.depth + 1})
+					queue = append(queue, queueItem{Title: pagename, depth: firstQueueItem.depth + 1, parent: redirTitle})
 				}
 			}
 		}
 		cntr++
-		//print
-		fmt.Printf("Quantity: %v, Depth: %v, Title: %v \n", len(links), firstQueueItem.depth, redirTitle)
+
+		fr := crawledPage{title: redirTitle, depth: firstQueueItem.depth, length: len(links), parent: firstQueueItem.parent}
+		crawled(fr)
 	}
 
 	return nil
