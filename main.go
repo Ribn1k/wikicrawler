@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,9 @@ import (
 	"strconv"
 	"time"
 )
+
+//go:embed index.html
+var indexPage []byte
 
 var ErrTitleNotFound = errors.New("page not found")
 var ErrNoTitle = errors.New("no title in user query")
@@ -97,7 +101,8 @@ func main() {
 
 	http.HandleFunc("GET /crawl", crawlHandler)
 	http.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "index.html")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(indexPage)
 	})
 	err := http.ListenAndServe("localhost:40123", nil)
 	if err != nil {
