@@ -74,7 +74,11 @@ type crawledPage struct {
 	Parent string `json:"parent"`
 }
 
-type crawConfig struct {
+type crawledError struct {
+	Error string `json:"error"`
+}
+
+type crawlConfig struct {
 	start    string
 	maxDepth int
 	maxPages int
@@ -115,7 +119,7 @@ func crawlHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cfg := crawConfig{
+	cfg := crawlConfig{
 		start:    title,
 		maxDepth: defaultDepth,
 		maxPages: defaultMaxPage,
@@ -156,8 +160,11 @@ func crawlHandler(w http.ResponseWriter, r *http.Request) {
 
 	rc := http.NewResponseController(w)
 
+	var sent bool
+
 	err := crawl(ctx, cfg, func(cp crawledPage) {
 
+		sent = true
 		enc := json.NewEncoder(w)
 		err := enc.Encode(cp)
 		if err != nil {
@@ -173,11 +180,27 @@ func crawlHandler(w http.ResponseWriter, r *http.Request) {
 	})
 
 	if err != nil {
-		fmt.Printf("Error, %v \n", err)
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+
+		log.Println(err)
+		if !sent {
+			http.Error(w, "failed to load pages from Wikipedia", http.StatusBadGateway)
+			return
+		} else {
+			enc := json.NewEncoder(w)
+			err := enc.Encode(crawledError{Error: "failed to load pages from Wikipedia"})
+			if err != nil {
+				log.Println(err)
+				return
+			}
+		}
+
 	}
 }
 
-func crawl(ctx context.Context, cfg crawConfig, crawled func(crawledPage)) error {
+func crawl(ctx context.Context, cfg crawlConfig, crawled func(crawledPage)) error {
 
 	queue := []queueItem{
 		{Title: cfg.start, depth: 0},
