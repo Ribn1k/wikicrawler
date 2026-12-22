@@ -92,6 +92,9 @@ const (
 func main() {
 
 	http.HandleFunc("GET /crawl", crawlHandler)
+	http.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "index.html")
+	})
 	err := http.ListenAndServe("localhost:40123", nil)
 	if err != nil {
 		log.Println(err)

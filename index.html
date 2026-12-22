@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wiki crawler</title>
+<style>
+  :root { --bg:#0b0a0a; --panel:#121110; --line:#2b2725; --text:#ece7e1; --dim:#8d857e;
+    --accent:#d97757; --err:#ff6b6b; --ok:#6fd6a8; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { height:100%; background:var(--bg); color:var(--text); }
+  body { font:12px/1.45 "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    display:grid; gap:8px; padding:8px; overflow:hidden;
+    grid-template:auto auto minmax(0,1fr) / 270px minmax(0,1fr) 340px;
+    grid-template-areas:"top top top" "tape tape tape" "left stage right"; }
+
+  header { grid-area:top; display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center; padding:4px 6px; }
+  h1 { font-size:20px; letter-spacing:.02em; } h1 b { color:var(--accent); }
+  form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  label { color:var(--dim); display:flex; gap:6px; align-items:center; }
+  input { background:var(--panel); color:var(--text); border:1px solid var(--line);
+    border-radius:999px; padding:6px 14px; font:inherit; }
+  input[type="number"] { appearance:textfield; -moz-appearance:textfield; text-align:center; }
+  input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+  input:focus-visible, button:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  #title { width:210px; } #depth, #max { width:62px; }
+  button { font:inherit; font-weight:700; padding:6px 18px; cursor:pointer; border:1px solid var(--accent); border-radius:999px;
+    background:var(--accent); color:#160d09; }
+  #stop { background:none; color:var(--accent); } button:disabled { opacity:.35; cursor:default; }
+  #lang { margin-left:auto; display:flex; gap:4px; }
+  #lang button { background:none; color:var(--dim); border-color:var(--line); padding:4px 12px; }
+  #lang button[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); }
+  #status { color:var(--dim); max-width:46ch; }
+  #status::before { content:"●"; margin-right:7px; }
+  #status.run::before { color:var(--ok); animation:blink 1s infinite; }
+  #status.error, #status.error::before { color:var(--err); }
+  @keyframes blink { 50% { opacity:.25; } }
+
+  #tape { grid-area:tape; height:26px; overflow:hidden; white-space:nowrap; border-block:1px solid var(--line);
+    display:flex; align-items:center; gap:26px; padding:0 6px; color:var(--dim); }
+  #tape b { color:var(--text); font-weight:400; }
+
+  aside { display:flex; flex-direction:column; gap:8px; min-height:0; }
+  #left { grid-area:left; } #right { grid-area:right; }
+  section { background:linear-gradient(180deg,#151312,#0f0e0d); border:1px solid var(--line); padding:10px 12px; min-height:0; }
+  #now { border-color:#5a3526; background:linear-gradient(180deg,#23150f,#120e0c); }
+  #nowTitle { font-size:19px; line-height:1.2; font-weight:700; overflow-wrap:anywhere;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  #nowInfo { display:flex; align-items:baseline; gap:8px; margin-top:6px; color:var(--dim); }
+  #nowInfo b { font-size:26px; line-height:1; }
+  #nowPath { margin-top:8px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  h2 { font-size:12px; margin-bottom:8px; display:flex; justify-content:space-between; }
+  h2 span { color:var(--dim); font-weight:400; }
+  h2 b { font-weight:700; }
+  .big { font-size:36px; line-height:1.1; font-weight:700; color:var(--accent); font-variant-numeric:tabular-nums; }
+  .facts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; color:var(--dim); }
+  .facts b { display:block; color:var(--text); font-size:16px; font-variant-numeric:tabular-nums; }
+  .bar { height:4px; background:var(--line); margin-top:12px; } .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
+  .row { display:grid; grid-template-columns:16px 1fr 34px; gap:8px; align-items:center; margin-top:5px; }
+  .row i { height:10px; transition:width .3s; } .row em { font-style:normal; text-align:right; }
+  #hist { display:flex; align-items:flex-end; gap:3px; height:90px; }
+  #hist div { flex:1; background:#9b8cff; min-height:1px; transition:height .3s; }
+  .axis { display:flex; justify-content:space-between; color:var(--dim); margin-top:4px; }
+  #tempobox { flex:1; min-height:110px; display:flex; flex-direction:column; }
+  #tempo { width:100%; height:0; flex:1; display:block; }
+
+  #top a { display:grid; grid-template-columns:46px 1fr; gap:10px; align-items:center; padding:4px 0;
+    color:inherit; text-decoration:none; }
+  #top a:hover .name { color:var(--accent); }
+  #top .score { font-weight:700; font-size:14px; text-align:center; padding:5px 0; color:#0b0a0a; }
+  .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #top .track { height:3px; margin-top:4px; background:var(--line); } #top .track i { display:block; height:100%; }
+  #logbox { flex:1; display:flex; flex-direction:column; overflow:hidden; }
+  #log { overflow:hidden; flex:1; mask-image:linear-gradient(#000 35%,transparent); }
+  #log div { display:grid; grid-template-columns:52px 22px 1fr auto; gap:8px; padding:2px 0; }
+  #log time, #log em { color:var(--dim); font-style:normal; }
+
+  #stage { grid-area:stage; position:relative; border:1px solid var(--line); min-height:0; overflow:hidden;
+    background:radial-gradient(circle at 50% 50%, #2a1710 0, #110c0a 45%, #080707 75%); }
+  #stage canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab; }
+  #hint { position:absolute; left:12px; bottom:10px; color:var(--dim); pointer-events:none; }
+  #tip { position:absolute; display:none; pointer-events:none; background:var(--panel); border:1px solid var(--accent);
+    padding:7px 10px; max-width:280px; } #tip small { display:block; color:var(--dim); font-size:12px; }
+
+  @media (max-width:1080px) {
+    body { overflow:auto; height:auto; grid-template:auto auto 70vh auto auto / minmax(0,1fr);
+      grid-template-areas:"top" "tape" "stage" "left" "right"; }
+    #lang { margin-left:0; } #logbox { flex:none; height:260px; } #tempobox { flex:none; height:140px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>WIKI<b>//</b><span data-t="brand">CRAWLER</span></h1>
+  <form id="form">
+    <label><span data-t="article">article</span> <input id="title" value="Гравитация" required></label>
+    <label><span data-t="depth">depth</span> <input id="depth" type="number" value="1" min="0" max="20" required></label>
+    <label><span data-t="max">pages</span> <input id="max" type="number" value="60" min="1" max="400" required></label>
+    <button id="start" data-t="start">Start</button>
+    <button id="stop" type="button" disabled data-t="stop">Stop</button>
+  </form>
+  <div id="lang" role="group" aria-label="Language"><button type="button" data-lang="en">EN</button><button type="button" data-lang="ru">RU</button></div>
+  <div id="status" role="status"></div>
+</header>
+
+<div id="tape"></div>
+
+<aside id="left">
+  <section>
+    <h2 data-t="found">Links found</h2>
+    <div class="big" id="links">0</div>
+    <div class="bar"><i id="progress"></i></div>
+    <div class="facts">
+      <div><span data-t="pages">pages</span><b id="pages">0</b></div>
+      <div><span data-t="time">time</span><b id="clock">0:00</b></div>
+      <div><span data-t="rate">pages per minute</span><b id="rate">0</b></div>
+      <div><span data-t="avg">links per page</span><b id="avg">0</b></div>
+    </div>
+  </section>
+  <section><h2><b data-t="depthHead">Depth</b> <span data-t="depthSub">pages per layer</span></h2><div id="depths"></div></section>
+  <section>
+    <h2><b data-t="sizeHead">Page size</b> <span data-t="sizeSub">by link count</span></h2>
+    <div id="hist"></div>
+    <div class="axis"><span>0</span><span>500</span><span>1000+</span></div>
+  </section>
+  <section id="tempobox">
+    <h2><b data-t="tempoHead">Pace</b> <span id="last"></span></h2>
+    <canvas id="tempo"></canvas>
+  </section>
+</aside>
+
+<main id="stage">
+  <canvas id="graph"></canvas>
+  <div id="hint" data-t="hint">Drag to rotate, scroll to zoom, click a dot to open the article</div>
+  <div id="tip"></div>
+</main>
+
+<aside id="right">
+  <section id="now">
+    <h2><b data-t="nowHead">Latest page</b> <span id="nowCount"></span></h2>
+    <div id="nowTitle">—</div>
+    <div id="nowInfo"><b id="nowLinks">0</b> <span data-t="topSub">links</span></div>
+    <div id="nowPath"></div>
+  </section>
+  <section><h2><b data-t="topHead">Most linked</b> <span data-t="topSub">links</span></h2><div id="top"></div></section>
+  <section id="logbox"><h2 data-t="log">Log</h2><div id="log"></div></section>
+</aside>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const COLORS = ["#d97757", "#f2c879", "#63cfc4", "#9b8cff", "#ef6fae"];   // цвет = глубина
+const color = d => COLORS[Math.min(d, COLORS.length - 1)];
+const LINKS_PER_TIP = 8;                                                  // один кончик ветки = 8 ссылок
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const wiki = t => "https://ru.wikipedia.org/wiki/" + encodeURIComponent(t);
+
+let nodes, byTitle, maxPages = 60, started = 0, finished = 0, dirty = true, controller = null;
+
+function reset() {
+  nodes = []; byTitle = new Map(); started = finished = 0; dirty = true;
+  $("log").replaceChildren(); $("tape").textContent = t("tape"); $("last").textContent = t("perPage");
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// ---------- языки интерфейса ----------
+
+const TEXT = {
+  en: { title:"Wiki crawler", brand:"CRAWLER", article:"article", depth:"depth", max:"pages", start:"Start", stop:"Stop",
+    found:"Links found", pages:"pages", time:"time", rate:"pages per minute", avg:"links per page",
+    depthHead:"Depth", depthSub:"pages per layer", sizeHead:"Page size", sizeSub:"by link count", tempoHead:"Pace",
+    hint:"Drag to rotate, scroll to zoom, click a dot to open the article", nowHead:"Latest page", topHead:"Most linked", topSub:"links", log:"Log",
+    ready:"Ready", running:"Crawling…", done:"Crawl finished", stopped:"Stopped",
+    nothing:"Nothing came back: check the title, the reason is in the server terminal", error:"Error: ",
+    empty:"nothing yet", tape:"Found articles will run here", perPage:"seconds per page",
+    bin:(range, c) => range + " links: " + c + " pages",
+    last:(v, top) => "last " + v + " s, max " + top + " s",
+    tip:(links, d) => "links " + links + ", depth " + d },
+  ru: { title:"Wiki-паук", brand:"ПАУК", article:"статья", depth:"глубина", max:"статей", start:"Старт", stop:"Стоп",
+    found:"Найдено ссылок", pages:"статей", time:"время", rate:"статей в минуту", avg:"ссылок на статью",
+    depthHead:"Глубина", depthSub:"статей на слое", sizeHead:"Размер статей", sizeSub:"по числу ссылок", tempoHead:"Темп",
+    hint:"Мышью — вращать, колесо — масштаб, клик по точке — открыть статью", nowHead:"Последняя статья", topHead:"Самые связанные", topSub:"ссылок", log:"Журнал",
+    ready:"Готов к обходу", running:"Обхожу…", done:"Обход закончен", stopped:"Остановлено",
+    nothing:"Ничего не пришло: проверь название, причина — в терминале сервера", error:"Ошибка: ",
+    empty:"пока пусто", tape:"Здесь побегут найденные статьи", perPage:"секунд на статью",
+    bin:(range, c) => range + " ссылок: статей " + c,
+    last:(v, top) => "последняя " + v + " с, макс. " + top + " с",
+    tip:(links, d) => "ссылок " + links + ", глубина " + d },
+};
+let lang = "en", state = ["ready"];
+try { if (localStorage.getItem("lang") === "ru") lang = "ru"; } catch {}
+const t = key => TEXT[lang][key];
+
+function setLang(next) {
+  lang = next;
+  try { localStorage.setItem("lang", lang); } catch {}
+  document.documentElement.lang = lang;
+  document.title = t("title");
+  for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  for (const b of $("lang").children) b.setAttribute("aria-pressed", b.dataset.lang === lang);
+  if (!nodes.length) $("tape").textContent = t("tape");
+  $("last").textContent = t("perPage");
+  setStatus(...state);
+  dirty = true;
+}
+$("lang").addEventListener("click", e => { if (e.target.dataset.lang) setLang(e.target.dataset.lang); });
+
+// ---------- место статьи в пространстве ----------
+
+const radius = d => d === 0 ? 0 : 150 + 75 * Math.min(d, 5);
+const frac = x => x - Math.floor(x);
+const unit = v => { const l = Math.hypot(...v) || 1; return v.map(c => c / l); };
+const randomDir = () => unit([Math.random() - .5, Math.random() - .5, Math.random() - .5]);
+
+function place(depth, parent) {
+  if (depth === 0) return [0, 0, 0];
+  let dir;
+  if (parent && parent.depth > 0) {            // дети — рядом с родителем, слоем дальше
+    const j = randomDir();
+    dir = unit(unit(parent.pos).map((c, i) => c + j[i] * .5));
+  } else {                                     // первый слой равномерно покрывает сферу
+    const i = nodes.length, y = 1 - 2 * frac(i * .7548777), a = 2 * Math.PI * frac(i * .5698403);
+    const s = Math.sqrt(1 - y * y);
+    dir = [s * Math.cos(a), y, s * Math.sin(a)];
+  }
+  return dir.map(c => c * radius(depth));
+}
+
+function curve(a, b) {                         // дуга с закруткой от родителя к статье
+  const m = a.map((c, i) => (c + b[i]) / 2), t = 1.1;
+  const q = [m[0] * Math.cos(t) - m[2] * Math.sin(t), m[1] * 1.5, m[0] * Math.sin(t) + m[2] * Math.cos(t)];
+  return Array.from({ length: 15 }, (_, i) => {
+    const s = i / 14, r = 1 - s;
+    return a.map((c, k) => r * r * c + 2 * r * s * q[k] + s * s * b[k]);
+  });
+}
+
+// Дерево ссылок: ветки делятся, пока не наберётся по кончику на каждые 8 ссылок.
+// Отрезки идут от корня к кончикам, поэтому дерево можно обрезать с конца, не разрывая.
+function grow(pos, out, links) {
+  const want = Math.min(130, Math.ceil(links / LINKS_PER_TIP)), segs = [];
+  let tips = [];
+  const branch = (from, dir, spread, len, level) => {
+    const j = randomDir(), d = unit(dir.map((c, i) => c + j[i] * spread));
+    const to = from.map((c, i) => c + d[i] * len * (.6 + Math.random() * .8));
+    segs.push({ a: from, b: to, level }); tips.push({ to, d, level });
+  };
+  const trunks = Math.min(want, out ? 5 : 26);
+  for (let i = 0; i < trunks; i++) branch(pos, out || randomDir(), out ? .75 : .1, out ? 26 : 34, 0);
+  while (tips.length < want) {
+    const { to, d, level } = tips.shift();
+    branch(to, d, .75, 21 * .86 ** level, level + 1);
+    branch(to, d, .75, 21 * .86 ** level, level + 1);
+  }
+  const ends = new Set(tips.map(q => q.to));
+  for (const g of segs) g.tip = ends.has(g.b);
+  return segs;
+}
+
+function pathTo(n) {
+  const path = [];
+  for (let k = n; k; k = byTitle.get(k.parent)) path.unshift(k);
+  return path;
+}
+
+function addPage(p) {
+  if (byTitle.has(p.title)) return;
+  const parent = byTitle.get(p.parent), now = performance.now(), pos = place(p.depth, parent);
+  const out = p.depth === 0 ? null : unit(pos);
+  const n = { title: p.title, parent: p.parent, depth: p.depth, links: p.length, pos, segs: grow(pos, out, p.length), born: now,
+    took: (now - (nodes.length ? nodes[nodes.length - 1].born : started)) / 1000,
+    path: parent ? curve(parent.pos, pos) : null, r: 2.5 + Math.min(6, Math.sqrt(p.length) / 6), sx: 0, sy: 0 };
+  nodes.push(n); byTitle.set(n.title, n);
+
+  const row = el("div");
+  const mark = el("span", "", "▪" + n.depth); mark.style.color = color(n.depth);
+  row.append(el("time", "", clock(now - started)), mark, el("span", "name", n.title), el("em", "", n.links));
+  $("log").prepend(row);
+  while ($("log").childElementCount > 60) $("log").lastChild.remove();
+
+  if (nodes.length === 1) $("tape").replaceChildren();
+  const chip = el("span"); chip.append(el("b", "", n.title), " +" + n.links);
+  $("tape").prepend(chip);
+  while ($("tape").childElementCount > 24) $("tape").lastChild.remove();
+  dirty = true;
+}
+
+// ---------- запрос к серверу: по одному JSON на строку ----------
+
+function setStatus(key, cls, detail = "") {
+  state = [key, cls, detail];
+  $("status").textContent = t(key) + detail; $("status").className = cls || "";
+}
+
+async function crawl(params) {
+  if (controller) controller.abort();
+  const mine = controller = new AbortController();
+  reset();
+  started = performance.now(); maxPages = +params.get("max");
+  $("stop").disabled = false;
+  setStatus("running", "run");
+  try {
+    const res = await fetch("/crawl?" + params, { signal: mine.signal });
+    if (!res.ok) throw new Error((await res.text()).trim() || "HTTP " + res.status);
+    const reader = res.body.getReader(), decoder = new TextDecoder();
+    let tail = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      tail += decoder.decode(value, { stream: true });
+      const lines = tail.split("\n");
+      tail = lines.pop();                      // последняя строка может быть неполной
+      for (const line of lines) if (line.trim()) addPage(JSON.parse(line));
+    }
+    if (nodes.length) setStatus("done");
+    else setStatus("nothing", "error");
+  } catch (err) {
+    if (controller !== mine) return;           // уже идёт новый обход
+    if (err.name === "AbortError") setStatus("stopped");
+    else setStatus("error", "error", err.message);
+  }
+  if (controller === mine) { controller = null; finished = performance.now(); $("stop").disabled = true; dirty = true; }
+}
+
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  crawl(new URLSearchParams({ title: $("title").value.trim(), depth: $("depth").value, max: $("max").value }));
+});
+$("stop").addEventListener("click", () => controller && controller.abort());
+
+// ---------- панели ----------
+
+function clock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+function panels() {
+  const total = nodes.reduce((s, n) => s + n.links, 0);
+  $("links").textContent = total.toLocaleString(lang);
+  $("pages").textContent = nodes.length + " / " + maxPages;
+  $("avg").textContent = nodes.length ? Math.round(total / nodes.length) : 0;
+  $("progress").style.width = Math.min(100, nodes.length / maxPages * 100) + "%";
+
+  const layers = [];
+  for (const n of nodes) layers[n.depth] = (layers[n.depth] || 0) + 1;
+  const most = Math.max(1, ...layers.filter(Boolean));
+  $("depths").replaceChildren(...Array.from(layers, (c = 0, d) => {
+    const row = el("div", "row"), bar = el("i");
+    bar.style.cssText = `width:${c / most * 100}%;background:${color(d)}`;
+    const box = el("div"); box.append(bar); bar.style.display = "block";
+    row.append(el("span", "", d), box, el("em", "", c));
+    return row;
+  }));
+  if (!nodes.length) $("depths").textContent = t("empty");
+
+  const bins = Array(11).fill(0);
+  for (const n of nodes) bins[Math.min(10, Math.floor(n.links / 100))]++;
+  const peak = Math.max(1, ...bins);
+  $("hist").replaceChildren(...bins.map((c, i) => {
+    const b = el("div"); b.style.height = c / peak * 100 + "%";
+    b.title = t("bin")(i < 10 ? i * 100 + "–" + (i * 100 + 99) : "1000+", c);
+    return b;
+  }));
+
+  const cur = nodes[nodes.length - 1];
+  $("nowTitle").textContent = cur ? cur.title : "—";
+  $("nowLinks").textContent = cur ? cur.links : 0;
+  $("nowLinks").style.color = cur ? color(cur.depth) : "";
+  $("nowCount").textContent = cur ? "#" + nodes.length : "";
+  $("nowPath").textContent = cur ? pathTo(cur).map(n => n.title).join(" → ") : "";
+
+  const best = [...nodes].sort((a, b) => b.links - a.links).slice(0, 7);
+  $("top").replaceChildren(...best.map(n => {
+    const a = el("a"), s = el("div", "score", n.links), box = el("div"), track = el("div", "track"), i = el("i");
+    a.href = wiki(n.title); a.target = "_blank"; a.rel = "noopener";
+    box.style.minWidth = 0; s.style.background = i.style.background = color(n.depth);
+    i.style.width = n.links / best[0].links * 100 + "%";
+    track.append(i); box.append(el("div", "name", n.title), track); a.append(s, box);
+    return a;
+  }));
+  if (!best.length) $("top").textContent = t("empty");
+  tempo();
+}
+
+function sized(canvas) {
+  const dpr = Math.min(2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  }
+  const c = canvas.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  return [c, w, h];
+}
+
+function tempo() {
+  const [c, w, h] = sized($("tempo")), data = nodes.slice(-60).map(n => n.took);
+  if (data.length < 2) return;
+  const top = Math.max(...data, .5), x = i => i / (data.length - 1) * w, y = v => h - 3 - v / top * (h - 8);
+  c.beginPath(); data.forEach((v, i) => c.lineTo(x(i), y(v)));
+  c.strokeStyle = "#63cfc4"; c.lineWidth = 1.5; c.stroke();
+  c.lineTo(w, h); c.lineTo(0, h); c.fillStyle = "rgba(99,207,196,.13)"; c.fill();
+  $("last").textContent = t("last")(data[data.length - 1].toFixed(1), top.toFixed(1));
+}
+
+// ---------- 3D ----------
+
+const cam = { yaw: .4, pitch: -.35, zoom: 1, reach: 330 };
+let hover = null, drag = null, view = null;
+
+function project(p) {
+  const x = p[0] * view.cy - p[2] * view.sy, z0 = p[0] * view.sy + p[2] * view.cy;
+  const y = p[1] * view.cp - z0 * view.sp, z = p[1] * view.sp + z0 * view.cp;
+  const k = 1100 / (1100 + z) * view.scale;
+  return [view.w / 2 + x * k, view.h / 2 + y * k, z];
+}
+
+// мягкое свечение: одна заготовка на цвет, дальше только копируем
+const glows = COLORS.map(col => {
+  const g = document.createElement("canvas"); g.width = g.height = 64;
+  const x = g.getContext("2d"), grad = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, col); grad.addColorStop(.25, col + "66"); grad.addColorStop(1, col + "00");
+  x.fillStyle = grad; x.fillRect(0, 0, 64, 64);
+  return g;
+});
+function glow(c, d, x, y, r, alpha) {
+  c.globalAlpha = alpha; c.drawImage(glows[Math.min(d, glows.length - 1)], x - r, y - r, r * 2, r * 2);
+}
+
+const SHELL = Array.from({ length: 700 }, (_, i) => {                // точечная оболочка первого слоя
+  const y = 1 - 2 * (i + .5) / 700, a = i * 2.399963, q = Math.sqrt(1 - y * y);
+  return [q * Math.cos(a) * 225, y * 225, q * Math.sin(a) * 225];
+});
+
+function ring(c, w, h, now) {                                        // кольцо: один сегмент = одна статья
+  const R = Math.min(w, h) / 2 - 16, step = 2 * Math.PI / maxPages, gap = Math.min(step * .28, .012);
+  c.lineWidth = 7;
+  for (let i = 0; i < maxPages; i++) {
+    const n = nodes[i], a = -Math.PI / 2 + i * step;
+    c.globalAlpha = n ? 1 : .55; c.strokeStyle = n ? color(n.depth) : "#2b2725";
+    c.beginPath(); c.arc(w / 2, h / 2, R, a + gap, a + step - gap); c.stroke();
+  }
+  if (nodes.length && controller) {
+    const a = -Math.PI / 2 + nodes.length * step;
+    c.globalCompositeOperation = "lighter";
+    glow(c, nodes[nodes.length - 1].depth, w / 2 + Math.cos(a) * R, h / 2 + Math.sin(a) * R, 24 + 5 * Math.sin(now / 180), .9);
+    c.globalCompositeOperation = "source-over";
+  }
+}
+
+function draw(now) {
+  const [c, w, h] = sized($("graph"));
+  if (!drag && !hover && !calm) cam.yaw += .0022;
+  const deepest = nodes.reduce((m, n) => Math.max(m, n.depth), 1);
+  cam.reach += (radius(deepest) + 105 - cam.reach) * .04;
+  view = { w, h, scale: Math.min(w, h) / 2 / cam.reach * cam.zoom * .94,
+    cy: Math.cos(cam.yaw), sy: Math.sin(cam.yaw), cp: Math.cos(cam.pitch), sp: Math.sin(cam.pitch) };
+
+  ring(c, w, h, now);
+
+  c.globalCompositeOperation = "lighter";
+  const pulse = 1 + .08 * Math.sin(now / 600), mid = Math.min(w, h);
+  glow(c, 0, w / 2, h / 2, mid * .34 * pulse, controller ? .34 : .2);
+
+  c.fillStyle = COLORS[0];
+  for (const near of [0, 1]) {
+    c.globalAlpha = near ? .42 : .16; c.beginPath();
+    for (const p of SHELL) { const q = project(p); if ((q[2] < 0 ? 1 : 0) === near) c.rect(q[0] - .8, q[1] - .8, 1.6, 1.6); }
+    c.fill();
+  }
+
+  const total = nodes.reduce((s, n) => s + n.segs.length, 0), keep = Math.min(1, 9000 / Math.max(1, total));
+  const lines = {}, dots = {};                                       // рисуем пачками: цвет + близость
+  for (const n of nodes) {
+    const s = project(n.pos), near = s[2] < 0 ? 1 : 0, key = Math.min(n.depth, 4) + "" + near;
+    n.sx = s[0]; n.sy = s[1]; n.z = s[2];
+    const L = lines[key] ||= new Path2D(), D = dots[key] ||= new Path2D();
+    const age = Math.max(0, now - n.born) / 170, count = Math.ceil(n.segs.length * keep);
+    for (let i = 0; i < count; i++) {
+      const g = n.segs[i], f = Math.min(1, age - g.level);           // ветки вырастают уровень за уровнем
+      if (f <= 0) continue;
+      const a = project(g.a), b = project(g.b), x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f;
+      L.moveTo(a[0], a[1]); L.lineTo(x, y);
+      const q = g.tip ? 1.1 : .7; D.rect(x - q, y - q, q * 2, q * 2);
+    }
+  }
+  c.lineWidth = 1;
+  for (const key in lines) {
+    const near = key[1] === "1";
+    c.strokeStyle = c.fillStyle = COLORS[key[0]];
+    c.globalAlpha = near ? .34 : .13; c.stroke(lines[key]);
+    c.globalAlpha = near ? 1 : .42; c.fill(dots[key]);
+  }
+  for (const n of nodes) glow(c, n.depth, n.sx, n.sy, 14 + n.r * 3.4, n.z < 0 ? .55 : .22);
+
+  const trail = new Set(hover ? pathTo(hover) : []);                 // путь от старта до статьи под мышкой
+  nodes.forEach((n, i) => {                                          // дуги к родителям и бегущие огоньки
+    if (!n.path) return;
+    const grow = Math.min(1, Math.max(0, now - n.born) / 700), last = Math.ceil(grow * 14);
+    const lit = trail.has(n);
+    c.globalAlpha = lit ? 1 : n.z < 0 ? .42 : .18;
+    c.strokeStyle = color(n.depth); c.lineWidth = lit ? 2 : 1;
+    c.beginPath();
+    for (let k = 0; k <= last; k++) { const q = project(n.path[k]); c.lineTo(q[0], q[1]); }
+    c.stroke();
+    if (controller && i > nodes.length - 30) {
+      const q = project(n.path[Math.floor(frac(now / 1600 + i * .37) * 14)]);
+      c.globalAlpha = .9; c.fillStyle = "#fff"; c.fillRect(q[0] - 1.2, q[1] - 1.2, 2.4, 2.4);
+    }
+  });
+
+  c.globalCompositeOperation = "source-over";
+  for (const n of [...nodes].sort((a, b) => b.z - a.z)) {
+    const age = Math.max(0, now - n.born) / 900;
+    if (age < 1) {
+      c.globalAlpha = 1 - age; c.strokeStyle = "#fff"; c.lineWidth = 1.5;
+      c.beginPath(); c.arc(n.sx, n.sy, n.r + age * 34, 0, 7); c.stroke();
+    }
+    c.globalAlpha = n.z < 0 || n.depth === 0 ? 1 : .5;
+    c.fillStyle = trail.has(n) ? "#fff" : color(n.depth);
+    c.beginPath(); c.arc(n.sx, n.sy, n.r + (n.depth === 0 ? 4 : 0), 0, 7); c.fill();
+  }
+
+  // подписи: старт, три последние и та, что под мышкой
+  c.globalAlpha = 1; c.font = '12px "JetBrains Mono", "Cascadia Mono", Consolas, monospace'; c.textBaseline = "middle";
+  const named = new Set([nodes[0], ...nodes.slice(-3), ...trail]);
+  for (const n of named) {
+    if (!n || n === hover) continue;
+    const tw = c.measureText(n.title).width, x = Math.min(n.sx + 12, w - tw - 14);
+    c.fillStyle = "rgba(11,10,10,.82)"; c.fillRect(x - 4, n.sy - 10, tw + 8, 20);
+    c.strokeStyle = color(n.depth); c.lineWidth = 1; c.strokeRect(x - 4, n.sy - 10, tw + 8, 20);
+    c.fillStyle = "#ece7e1"; c.fillText(n.title, x, n.sy + 1);
+  }
+
+  if (started) {
+    const ms = (finished || now) - started;
+    $("clock").textContent = clock(ms);
+    $("rate").textContent = ms > 1000 ? Math.round(nodes.length / ms * 60000) : 0;
+  }
+  if (dirty) { dirty = false; panels(); }
+  requestAnimationFrame(draw);
+}
+
+// ---------- мышь ----------
+
+const stage = $("graph");
+function pick(e) {
+  let best = null, dist = 14;
+  for (const n of nodes) {
+    const d = Math.hypot(n.sx - e.offsetX, n.sy - e.offsetY) + (n.z > 0 ? 5 : 0);
+    if (d < dist) { dist = d; best = n; }
+  }
+  return best;
+}
+function showTip(e) {
+  const tip = $("tip");
+  tip.style.display = hover ? "block" : "none";
+  stage.style.cursor = hover ? "pointer" : "grab";
+  if (!hover) return;
+  tip.replaceChildren(hover.title, el("small", "", t("tip")(hover.links, hover.depth)));
+  tip.style.left = Math.max(0, Math.min(e.offsetX + 14, stage.clientWidth - tip.offsetWidth - 6)) + "px";
+  tip.style.top = Math.max(0, Math.min(e.offsetY + 14, stage.clientHeight - tip.offsetHeight - 6)) + "px";
+}
+stage.addEventListener("pointerdown", e => {
+  drag = { x: e.clientX, y: e.clientY, moved: 0, node: pick(e) };
+  stage.setPointerCapture(e.pointerId);
+});
+stage.addEventListener("pointermove", e => {
+  if (!drag) { hover = pick(e); showTip(e); return; }
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+  cam.yaw -= dx * .006;
+  cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch - dy * .006));
+});
+stage.addEventListener("pointerup", () => {
+  if (drag && drag.node && drag.moved < 5) window.open(wiki(drag.node.title), "_blank", "noopener");
+  drag = null;
+});
+stage.addEventListener("pointercancel", () => drag = null);
+stage.addEventListener("pointerleave", e => { hover = null; showTip(e); });
+stage.addEventListener("wheel", e => {
+  e.preventDefault();
+  cam.zoom = Math.max(.4, Math.min(5, cam.zoom * Math.exp(-e.deltaY * .0012)));
+}, { passive: false });
+
+reset();
+setLang(lang);
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
