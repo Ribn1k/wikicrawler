@@ -177,7 +177,7 @@ const TEXT = {
     depthHead:"Depth", depthSub:"pages per layer", sizeHead:"Page size", sizeSub:"by link count", tempoHead:"Pace",
     hint:"Drag to rotate, scroll to zoom, click a dot to open the article", nowHead:"Latest page", topHead:"Most linked", topSub:"links", log:"Log",
     ready:"Ready", running:"Crawling…", done:"Crawl finished", stopped:"Stopped",
-    nothing:"Nothing came back: check the title, the reason is in the server terminal", error:"Error: ",
+    nothing:"Nothing came back: check the title, the reason is in the server terminal", error:"Error: ", server:{},
     empty:"nothing yet", tape:"Found articles will run here", perPage:"seconds per page",
     bin:(range, c) => range + " links: " + c + " pages",
     last:(v, top) => "last " + v + " s, max " + top + " s",
@@ -188,6 +188,7 @@ const TEXT = {
     hint:"Мышью — вращать, колесо — масштаб, клик по точке — открыть статью", nowHead:"Последняя статья", topHead:"Самые связанные", topSub:"ссылок", log:"Журнал",
     ready:"Готов к обходу", running:"Обхожу…", done:"Обход закончен", stopped:"Остановлено",
     nothing:"Ничего не пришло: проверь название, причина — в терминале сервера", error:"Ошибка: ",
+    server:{ "failed to load pages from Wikipedia":"не удалось загрузить статьи из Википедии" },
     empty:"пока пусто", tape:"Здесь побегут найденные статьи", perPage:"секунд на статью",
     bin:(range, c) => range + " ссылок: статей " + c,
     last:(v, top) => "последняя " + v + " с, макс. " + top + " с",
@@ -295,7 +296,15 @@ function addPage(p) {
 
 function setStatus(key, cls, detail = "") {
   state = [key, cls, detail];
-  $("status").textContent = t(key) + detail; $("status").className = cls || "";
+  $("status").textContent = t(key) + (t("server")[detail] || detail);   // нет перевода — текст сервера как есть
+  $("status").className = cls || "";
+}
+
+function readLine(line) {
+  if (!line.trim()) return;
+  const p = JSON.parse(line);
+  if (p.error) throw new Error(p.error);       // обход упал посередине, найденное остаётся на экране
+  addPage(p);
 }
 
 async function crawl(params) {
@@ -316,8 +325,9 @@ async function crawl(params) {
       tail += decoder.decode(value, { stream: true });
       const lines = tail.split("\n");
       tail = lines.pop();                      // последняя строка может быть неполной
-      for (const line of lines) if (line.trim()) addPage(JSON.parse(line));
+      for (const line of lines) readLine(line);
     }
+    readLine(tail + decoder.decode());         // последняя строка могла прийти без перевода строки
     if (nodes.length) setStatus("done");
     else setStatus("nothing", "error");
   } catch (err) {
