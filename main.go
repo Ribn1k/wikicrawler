@@ -99,6 +99,9 @@ const (
 
 func main() {
 
+	x := 5
+	y := 1
+
 	http.HandleFunc("GET /crawl", crawlHandler)
 	http.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
