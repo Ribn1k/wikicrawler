@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -11,10 +12,15 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 //go:embed index.html
 var indexPage []byte
+
+//go:embed schema.sql
+var schemaSQL string
 
 var ErrTitleNotFound = errors.New("page not found")
 var ErrNoTitle = errors.New("no title in user query")
@@ -99,12 +105,25 @@ const (
 
 func main() {
 
+	db, err := sql.Open("sqlite", "wikicrawler.db")
+	if err != nil {
+		log.Println(err)
+		return
+	}
+	defer db.Close()
+
+	_, err = db.Exec(schemaSQL)
+	if err != nil {
+		log.Println(err)
+		return
+	}
+
 	http.HandleFunc("GET /crawl", crawlHandler)
 	http.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(indexPage)
 	})
-	err := http.ListenAndServe("localhost:40123", nil)
+	err = http.ListenAndServe("localhost:40123", nil)
 	if err != nil {
 		log.Println(err)
 	}
