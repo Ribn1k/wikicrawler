@@ -105,7 +105,7 @@ const (
 
 func main() {
 
-	db, err := sql.Open("sqlite", "wikicrawler.db")
+	db, err := sql.Open("sqlite", "wikicrawler.db?_pragma=foreign_keys(1)")
 	if err != nil {
 		log.Println(err)
 		return
@@ -398,4 +398,34 @@ func fetchLinksPage(ctx context.Context, title string, continueTitle string, ch 
 		plcontinue: body.Continue.Plcontinue,
 	}, nil
 
+}
+
+func savePage(db *sql.DB, title string, links []string) error {
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec("INSERT INTO titles (name, fetched_at) VALUES (?, ?)", title, time.Now().Unix())
+	if err != nil {
+		return err
+	}
+
+	pageID, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+
+	for _, onelink := range links {
+
+		_, err = tx.Exec("INSERT INTO links (name, page_id) VALUES (?, ?)", onelink, pageID)
+		if err != nil {
+			return err
+		}
+
+	}
+
+	return tx.Commit()
 }
