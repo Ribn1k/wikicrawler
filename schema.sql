@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS titles (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    fetched_at INT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS links (
+    name TEXT NOT NULL,
+    page_id INTEGER NOT NULL REFERENCES titles(id)
+);
